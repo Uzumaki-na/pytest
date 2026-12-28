@@ -11,6 +11,42 @@ from _pytest.assertion.highlight import dummy_highlighter
 from _pytest.compat import assert_never
 
 
+# Above this many line pairs in one replaced block, ``_ndiff`` skips the
+# character-level pass (the ``?`` hint lines): its cost grows with the
+# product of the block sizes, and ~1000 pairs is already ~0.1s (#7206).
+_NDIFF_MAX_REPLACE_PAIRS = 1000
+
+
+def _ndiff(a: list[str], b: list[str]) -> Iterator[str]:
+    """``difflib.ndiff(a, b)`` that stays fast on large input.
+
+    Lines are matched the same way. A replaced block small enough keeps
+    ndiff's intraline ``?`` hints; a larger one is shown as removed and
+    added lines, so every line is still there (#7206).
+    """
+    import difflib
+
+    if len(a) * len(b) <= _NDIFF_MAX_REPLACE_PAIRS:
+        yield from difflib.ndiff(a, b)
+        return
+    matcher = difflib.SequenceMatcher(None, a, b)
+    for op, i1, i2, j1, j2 in matcher.get_opcodes():
+        if op == "equal":
+            yield from ("  " + line for line in a[i1:i2])
+        elif op == "replace" and (i2 - i1) * (j2 - j1) <= _NDIFF_MAX_REPLACE_PAIRS:
+            yield from difflib.ndiff(a[i1:i2], b[j1:j2])
+        else:
+            # Like ndiff's own plain replace: the shorter block first.
+            removed = ["- " + line for line in a[i1:i2]]
+            added = ["+ " + line for line in b[j1:j2]]
+            if len(added) < len(removed):
+                yield from added
+                yield from removed
+            else:
+                yield from removed
+                yield from added
+
+
 def _compare_eq_text(
     left: str,
     right: str,
@@ -57,8 +93,6 @@ def _diff_text(
     first, so the truncated head may differ from the head of the
     unbounded diff.
     """
-    from difflib import ndiff
-
     if verbose < 1:
         i = 0  # just in case left or right has zero length
         for i in range(min(len(left), len(right))):
@@ -91,7 +125,7 @@ def _diff_text(
     # "right" is the expected base against which we compare "left",
     # see https://github.com/pytest-dev/pytest/issues/3333
     yield from highlighter(
-        "\n".join(line.strip("\n") for line in ndiff(right_lines, left_lines)),
+        "\n".join(line.strip("\n") for line in _ndiff(right_lines, left_lines)),
         lexer="diff",
     ).splitlines()
 

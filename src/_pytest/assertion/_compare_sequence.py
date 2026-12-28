@@ -11,6 +11,7 @@ from _pytest._io.saferepr import saferepr
 from _pytest.assertion._typing import _HighlightFunc
 from _pytest.assertion._typing import NO_TRUNCATION_BUDGET
 from _pytest.assertion._typing import TruncationBudget
+from _pytest.assertion.compare_text import _ndiff
 from _pytest.compat import running_on_ci
 
 
@@ -209,10 +210,7 @@ class _StructuralDiff:
             finally:
                 self._active.discard(id(right))
             return
-        # dynamic import to speedup pytest
-        import difflib
-
-        yield from difflib.ndiff(
+        yield from _ndiff(
             self._lines(right, indent, head, tail),
             self._lines(left, indent, head, tail),
         )
@@ -348,7 +346,7 @@ class _StructuralDiff:
                 if key in left:
                     if missing:
                         yield from run.flush(final=False)
-                        yield from difflib.ndiff(missing, [])
+                        yield from _ndiff(missing, [])
                         missing = []
                     yield from common_key(key)
                 else:
@@ -359,7 +357,7 @@ class _StructuralDiff:
                     extra += entry(left, key)
             if missing or extra:
                 yield from run.flush(final=False)
-                yield from difflib.ndiff(missing, extra)
+                yield from _ndiff(missing, extra)
         yield from run.flush(final=True)
 
 
